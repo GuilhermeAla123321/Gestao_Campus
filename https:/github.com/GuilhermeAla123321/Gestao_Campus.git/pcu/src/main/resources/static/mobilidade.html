@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mobilidade — PCU</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="navbar-container"></div>
+<div class="layout">
+  <main class="main" style="max-width:1100px;margin:0 auto;">
+    <div id="alertas"></div>
+    <div class="page-header">
+      <div class="page-title">Mobilidade Sustentável</div>
+      <div class="page-sub">Bicicletas, trotinetes e parques de estacionamento</div>
+    </div>
+
+    <div class="tabs">
+      <a class="tab active" id="tab-bici" href="javascript:void(0)" onclick="filtrar('bicicleta')">🚲 Bicicletas</a>
+      <a class="tab" id="tab-trot" href="javascript:void(0)" onclick="filtrar('trotinete')">🛴 Trotinetes</a>
+      <a class="tab" id="tab-park" href="javascript:void(0)" onclick="mostrarParques()">🅿️ Parques</a>
+    </div>
+
+    <div class="card" id="card-veiculos">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Nº</th><th>Localização</th><th>Estado</th></tr>
+          </thead>
+          <tbody id="tbody-veiculos"><tr><td colspan="3" class="text-slate">A carregar...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card" id="card-parques" style="display:none;">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Parque</th><th>Lugares livres</th><th>Total</th><th>Ocupação</th></tr>
+          </thead>
+          <tbody id="tbody-parques"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let todosVeiculos = [];
+let todosParques  = [];
+
+(async () => {
+  const u = await initPage(false);
+  if (!u) return;
+  document.getElementById('navbar-container').innerHTML = buildNavbar(false);
+  document.getElementById('navbar-nome').textContent = u.nome + ' ' + u.apelido;
+  document.getElementById('btn-logout').addEventListener('click', logout);
+
+  [todosVeiculos, todosParques] = await Promise.all([
+    API.veiculos().catch(() => []),
+    API.parques().catch(() => []),
+  ]);
+  filtrar('bicicleta');
+})();
+
+function filtrar(tipo) {
+  document.getElementById('tab-bici').classList.toggle('active', tipo === 'bicicleta');
+  document.getElementById('tab-trot').classList.toggle('active', tipo === 'trotinete');
+  document.getElementById('tab-park').classList.remove('active');
+  document.getElementById('card-veiculos').style.display = '';
+  document.getElementById('card-parques').style.display  = 'none';
+
+  const lista = todosVeiculos.filter(v => v.tipo === tipo);
+  document.getElementById('tbody-veiculos').innerHTML = lista.map(v => `
+    <tr>
+      <td><strong>${tipo === 'bicicleta' ? '🚲' : '🛴'} #${v.numero}</strong></td>
+      <td>${v.localizacao}</td>
+      <td>${badgeVeiculo(v.estado)}</td>
+    </tr>`).join('') || '<tr><td colspan="3" class="text-slate">Sem veículos.</td></tr>';
+}
+
+function mostrarParques() {
+  document.getElementById('tab-bici').classList.remove('active');
+  document.getElementById('tab-trot').classList.remove('active');
+  document.getElementById('tab-park').classList.add('active');
+  document.getElementById('card-veiculos').style.display = 'none';
+  document.getElementById('card-parques').style.display  = '';
+
+  document.getElementById('tbody-parques').innerHTML = todosParques.map(p => {
+    const pct = Math.round(((p.totalLugares - p.lugaresLivres) / p.totalLugares) * 100);
+    const cls = pct >= 100 ? 'badge-red' : pct >= 80 ? 'badge-orange' : 'badge-green';
+    return `<tr>
+      <td><strong>${p.nome}</strong></td>
+      <td><span class="kpi-badge ${cls}">${p.lugaresLivres}</span></td>
+      <td>${p.totalLugares}</td>
+      <td>
+        <div style="background:#E2E8F0;border-radius:4px;height:8px;width:100px;">
+          <div style="background:${pct>=100?'#EF4444':pct>=80?'#F59E0B':'#10B981'};height:8px;border-radius:4px;width:${Math.min(pct,100)}%;"></div>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+}
+</script>
+</body>
+</html>

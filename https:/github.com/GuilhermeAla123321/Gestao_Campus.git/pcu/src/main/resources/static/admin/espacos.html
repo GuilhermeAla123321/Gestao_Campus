@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gestão de Espaços — PCU</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="navbar-container"></div>
+<div class="layout">
+  <main class="main" style="max-width:1200px;margin:0 auto;">
+    <div id="alertas"></div>
+    <div class="flex-between page-header">
+      <div>
+        <div class="page-title">Gestão de Espaços</div>
+        <div class="page-sub">Salas, laboratórios e equipamentos do campus</div>
+      </div>
+      <button class="btn btn-primary" onclick="document.getElementById('modal-espaco').classList.add('active')">
+        + Registar Espaço
+      </button>
+    </div>
+
+    <div class="tabs">
+      <a class="tab active" id="tab-salas" href="javascript:void(0)" onclick="filtrar('sala')">🚪 Salas</a>
+      <a class="tab" id="tab-labs"  href="javascript:void(0)" onclick="filtrar('laboratorio')">🔬 Laboratórios</a>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Nome</th><th>Piso / Edifício</th><th>Capacidade</th><th>Estado</th><th>Equipamentos</th><th>Ações</th></tr>
+          </thead>
+          <tbody id="tbody-espacos"><tr><td colspan="6" class="text-slate">A carregar...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Modal criar espaço -->
+<div id="modal-espaco" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-title">Registar Espaço</div>
+    <form id="form-espaco">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Nome</label>
+          <input class="form-control" id="e-nome" placeholder="Ex: Sala E201" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tipo</label>
+          <select class="form-control" id="e-tipo">
+            <option value="sala">Sala</option>
+            <option value="laboratorio">Laboratório</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Piso</label>
+          <input class="form-control" id="e-piso" placeholder="Ex: 2º Piso" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Edifício</label>
+          <input class="form-control" id="e-edificio" placeholder="Ex: Edifício E" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Capacidade (pessoas)</label>
+        <input class="form-control" type="number" id="e-cap" min="1" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Equipamentos (separados por vírgula)</label>
+        <input class="form-control" id="e-equip" placeholder="Ex: Projetor, Ar condicionado">
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-espaco').classList.remove('active')">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Registar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let espacos = [];
+
+(async () => {
+  const u = await initPage(true);
+  if (!u) return;
+  document.getElementById('navbar-container').innerHTML = buildNavbar(true);
+  document.getElementById('navbar-nome').textContent = u.nome + ' ' + u.apelido;
+  document.getElementById('btn-logout').addEventListener('click', logout);
+  await carregar();
+  filtrar('sala');
+})();
+
+async function carregar() {
+  espacos = await API.espacos().catch(() => []);
+}
+
+function filtrar(tipo) {
+  document.getElementById('tab-salas').classList.toggle('active', tipo === 'sala');
+  document.getElementById('tab-labs').classList.toggle('active', tipo === 'laboratorio');
+  const lista = espacos.filter(e => e.tipo === tipo);
+  document.getElementById('tbody-espacos').innerHTML = lista.map(e => `
+    <tr>
+      <td><strong>${e.nome}</strong></td>
+      <td>${e.piso} · ${e.edificio}</td>
+      <td>${e.capacidade} pessoas</td>
+      <td>${badgeEspaco(e.estado)}</td>
+      <td style="font-size:12px;color:var(--slate);">${e.equipamentos || '—'}</td>
+      <td>
+        ${e.estado !== 'manutencao'
+          ? `<button class="btn btn-danger btn-sm" onclick="mudarEstado(${e.id},'manutencao')">Retirar</button>`
+          : `<button class="btn btn-success btn-sm" onclick="mudarEstado(${e.id},'disponivel')">Repor</button>`}
+      </td>
+    </tr>`).join('') || '<tr><td colspan="6" class="text-slate">Sem espaços.</td></tr>';
+}
+
+async function mudarEstado(id, estado) {
+  const msg = estado === 'manutencao' ? 'Colocar em manutenção?' : 'Repor como disponível?';
+  if (!confirm(msg)) return;
+  try {
+    await API.estadoEspaco(id, estado);
+    mostrarAlerta(estado === 'manutencao' ? 'Espaço em manutenção.' : 'Espaço reativado.');
+    await carregar();
+    filtrar(document.getElementById('tab-salas').classList.contains('active') ? 'sala' : 'laboratorio');
+  } catch (e) {
+    mostrarAlerta(e.erro || 'Erro.', 'danger');
+  }
+}
+
+document.getElementById('form-espaco').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    await API.criarEspaco({
+      nome:        document.getElementById('e-nome').value,
+      tipo:        document.getElementById('e-tipo').value,
+      piso:        document.getElementById('e-piso').value,
+      edificio:    document.getElementById('e-edificio').value,
+      capacidade:  parseInt(document.getElementById('e-cap').value),
+      equipamentos:document.getElementById('e-equip').value,
+    });
+    document.getElementById('modal-espaco').classList.remove('active');
+    mostrarAlerta('Espaço registado!');
+    await carregar();
+    filtrar('sala');
+  } catch (err) {
+    mostrarAlerta(err.erro || 'Erro ao registar.', 'danger');
+  }
+});
+
+document.querySelectorAll('.modal-overlay').forEach(o =>
+  o.addEventListener('click', e => { if (e.target === o) o.classList.remove('active'); }));
+</script>
+</body>
+</html>

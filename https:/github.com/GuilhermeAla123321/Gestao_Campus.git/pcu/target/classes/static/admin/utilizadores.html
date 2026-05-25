@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Utilizadores — PCU</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="navbar-container"></div>
+<div class="layout">
+  <main class="main" style="max-width:1200px;margin:0 auto;">
+    <div id="alertas"></div>
+    <div class="flex-between page-header">
+      <div>
+        <div class="page-title">Gestão de Utilizadores</div>
+        <div class="page-sub">Gerir contas, permissões e perfis</div>
+      </div>
+      <button class="btn btn-primary" onclick="document.getElementById('modal-user').classList.add('active')">
+        + Novo Utilizador
+      </button>
+    </div>
+
+    <!-- Filtros -->
+    <div class="filter-bar" style="display:flex;gap:12px;margin-bottom:16px;align-items:flex-end;">
+      <div class="form-group" style="flex:1;">
+        <label class="form-label">Pesquisar</label>
+        <input class="form-control" id="pesquisa" placeholder="Nome ou email..." oninput="filtrar()">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Tipo</label>
+        <select class="form-control" id="fil-tipo" onchange="filtrar()">
+          <option value="">Todos</option>
+          <option value="estudante">Estudante</option>
+          <option value="docente">Docente</option>
+          <option value="funcionario">Funcionário</option>
+          <option value="administrador">Administrador</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Estado</label>
+        <select class="form-control" id="fil-estado" onchange="filtrar()">
+          <option value="">Todos</option>
+          <option value="ativo">Ativo</option>
+          <option value="inativo">Inativo</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Nome</th><th>Email</th><th>Nº</th><th>Tipo</th><th>Estado</th><th>Ações</th></tr>
+          </thead>
+          <tbody id="tbody-users"><tr><td colspan="6" class="text-slate">A carregar...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Modal criar utilizador -->
+<div id="modal-user" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-title">Novo Utilizador</div>
+    <form id="form-user">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Nome</label>
+          <input class="form-control" id="u-nome" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Apelido</label>
+          <input class="form-control" id="u-apelido" required>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Email</label>
+        <input class="form-control" type="email" id="u-email" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Nº de utilizador</label>
+        <input class="form-control" id="u-numero" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Tipo</label>
+        <select class="form-control" id="u-tipo">
+          <option value="estudante">Estudante</option>
+          <option value="docente">Docente</option>
+          <option value="funcionario">Funcionário</option>
+          <option value="administrador">Administrador</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password</label>
+        <input class="form-control" type="password" id="u-pass" required>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-user').classList.remove('active')">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Criar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let todosUsers = [];
+let meEmail = '';
+
+const BADGE_TIPO = {
+  estudante: 'badge-blue', docente: 'badge-purple',
+  funcionario: 'badge-orange', administrador: 'badge-red'
+};
+const LABEL_TIPO = {
+  estudante: 'Estudante', docente: 'Docente',
+  funcionario: 'Funcionário', administrador: 'Administrador'
+};
+
+(async () => {
+  const u = await initPage(true);
+  if (!u) return;
+  meEmail = u.email;
+  document.getElementById('navbar-container').innerHTML = buildNavbar(true);
+  document.getElementById('navbar-nome').textContent = u.nome + ' ' + u.apelido;
+  document.getElementById('btn-logout').addEventListener('click', logout);
+  await carregar();
+})();
+
+async function carregar() {
+  todosUsers = await API.utilizadores().catch(() => []);
+  filtrar();
+}
+
+function filtrar() {
+  const q      = document.getElementById('pesquisa').value.toLowerCase();
+  const tipo   = document.getElementById('fil-tipo').value;
+  const estado = document.getElementById('fil-estado').value;
+
+  const lista = todosUsers.filter(u =>
+    (!q || (u.nome + ' ' + u.apelido + ' ' + u.email).toLowerCase().includes(q)) &&
+    (!tipo || u.tipo === tipo) &&
+    (!estado || u.estado === estado)
+  );
+
+  document.getElementById('tbody-users').innerHTML = lista.map(u => {
+    const isSelf = u.email === meEmail;
+    return `<tr>
+      <td><strong>${u.nome} ${u.apelido}</strong></td>
+      <td class="text-slate">${u.email}</td>
+      <td><code>${u.numero}</code></td>
+      <td><span class="kpi-badge ${BADGE_TIPO[u.tipo] || 'badge-gray'}">${LABEL_TIPO[u.tipo] || u.tipo}</span></td>
+      <td><span class="kpi-badge ${u.estado === 'ativo' ? 'badge-green' : 'badge-gray'}">${u.estado === 'ativo' ? 'Ativo' : 'Inativo'}</span></td>
+      <td>
+        ${isSelf
+          ? '<span style="font-size:12px;color:var(--slate-light);">(você)</span>'
+          : `<button class="btn btn-sm ${u.estado === 'ativo' ? 'btn-danger' : 'btn-success'}"
+               onclick="toggleEstado(${u.id},'${u.estado === 'ativo' ? 'inativo' : 'ativo'}')">
+               ${u.estado === 'ativo' ? 'Desativar' : 'Ativar'}
+             </button>`}
+      </td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="text-slate">Sem utilizadores.</td></tr>';
+}
+
+async function toggleEstado(id, novoEstado) {
+  try {
+    await API.estadoUtilizador(id, novoEstado);
+    mostrarAlerta('Estado atualizado.');
+    await carregar();
+  } catch (e) {
+    mostrarAlerta(e.erro || 'Erro.', 'danger');
+  }
+}
+
+document.getElementById('form-user').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    await API.criarUtilizador({
+      nome:     document.getElementById('u-nome').value,
+      apelido:  document.getElementById('u-apelido').value,
+      email:    document.getElementById('u-email').value,
+      numero:   document.getElementById('u-numero').value,
+      tipo:     document.getElementById('u-tipo').value,
+      password: document.getElementById('u-pass').value,
+    });
+    document.getElementById('modal-user').classList.remove('active');
+    mostrarAlerta('Utilizador criado!');
+    await carregar();
+  } catch (err) {
+    mostrarAlerta(err.erro || 'Erro ao criar.', 'danger');
+  }
+});
+
+document.querySelectorAll('.modal-overlay').forEach(o =>
+  o.addEventListener('click', e => { if (e.target === o) o.classList.remove('active'); }));
+</script>
+</body>
+</html>

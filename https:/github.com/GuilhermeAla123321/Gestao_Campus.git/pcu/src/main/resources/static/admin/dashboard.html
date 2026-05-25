@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard Admin — PCU</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="navbar-container"></div>
+<div class="layout">
+  <main class="main" style="max-width:1200px;margin:0 auto;">
+    <div id="alertas"></div>
+    <div class="page-header">
+      <div class="page-title">Painel de Administração</div>
+      <div class="page-sub">Visão geral do campus em tempo real</div>
+    </div>
+
+    <!-- KPIs -->
+    <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);">
+      <div class="kpi-card">
+        <div class="kpi-label">Espaços disponíveis</div>
+        <div class="kpi-value" id="kpi-espacos">—</div>
+        <span class="kpi-badge badge-green">De <span id="kpi-total-espacos">—</span></span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Veículos disponíveis</div>
+        <div class="kpi-value" id="kpi-veiculos">—</div>
+        <span class="kpi-badge badge-blue">Frota ativa</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Alertas de sensores</div>
+        <div class="kpi-value" id="kpi-alertas" style="color:var(--danger)">—</div>
+        <span class="kpi-badge badge-red">Atenção</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Reservas este mês</div>
+        <div class="kpi-value" id="kpi-reservas">—</div>
+        <span class="kpi-badge badge-orange">Mês atual</span>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Parques -->
+      <div class="card">
+        <div class="card-title">🅿️ Parques de Estacionamento</div>
+        <div id="lista-parques"><p class="text-slate">A carregar...</p></div>
+      </div>
+
+      <!-- Atalhos -->
+      <div class="card">
+        <div class="card-title">⚡ Acesso rápido</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:8px;">
+          <a href="/admin/espacos.html" class="btn btn-primary">🚪 Gerir Espaços</a>
+          <a href="/admin/sensores.html" class="btn btn-primary">🌡️ Sensores IoT</a>
+          <a href="/admin/utilizadores.html" class="btn btn-primary">👥 Utilizadores</a>
+          <a href="/admin/relatorios.html" class="btn btn-primary">📊 Relatórios</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Sensores em alerta -->
+    <div class="card mt-20">
+      <div class="card-title">⚠️ Sensores em alerta</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Código</th><th>Tipo</th><th>Localização</th><th>Último valor</th><th>Estado</th></tr>
+          </thead>
+          <tbody id="tbody-alertas"><tr><td colspan="5" class="text-slate">A carregar...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+(async () => {
+  const u = await initPage(true);
+  if (!u) return;
+  document.getElementById('navbar-container').innerHTML = buildNavbar(true);
+  document.getElementById('navbar-nome').textContent = u.nome + ' ' + u.apelido;
+  document.getElementById('btn-logout').addEventListener('click', logout);
+
+  const [stats, sensores] = await Promise.all([
+    API.dashboardStats().catch(() => ({})),
+    API.sensores().catch(() => []),
+  ]);
+
+  document.getElementById('kpi-espacos').textContent       = stats.espacosDisp ?? '—';
+  document.getElementById('kpi-total-espacos').textContent = stats.totalEspacos ?? '—';
+  document.getElementById('kpi-veiculos').textContent      = stats.veiculosDisp ?? '—';
+  document.getElementById('kpi-alertas').textContent       = stats.alertasSensores ?? '—';
+  document.getElementById('kpi-reservas').textContent      = stats.reservasMes ?? '—';
+
+  // Parques
+  const parques = stats.parques || [];
+  document.getElementById('lista-parques').innerHTML = parques.length
+    ? `<table><thead><tr><th>Parque</th><th>Livres</th><th>Total</th></tr></thead><tbody>
+       ${parques.map(p => {
+         const pct = Math.round((p.lugaresLivres / p.totalLugares) * 100);
+         const cls = pct === 0 ? 'badge-red' : pct < 20 ? 'badge-orange' : 'badge-green';
+         return `<tr><td>${p.nome}</td><td><span class="kpi-badge ${cls}">${p.lugaresLivres}</span></td><td>${p.totalLugares}</td></tr>`;
+       }).join('')}
+       </tbody></table>`
+    : '<p class="text-slate">Sem dados.</p>';
+
+  // Sensores em alerta
+  const alertas = sensores.filter(s => s.estado === 'alerta');
+  document.getElementById('tbody-alertas').innerHTML = alertas.length
+    ? alertas.map(s => `
+        <tr>
+          <td><code>${s.codigo}</code></td>
+          <td>${s.tipo}</td>
+          <td>${s.espaco?.nome ?? 'Campus geral'}</td>
+          <td><strong>${s.ultimoValor ?? '—'} ${s.unidade ?? ''}</strong></td>
+          <td>${badgeSensor(s.estado)}</td>
+        </tr>`).join('')
+    : '<tr><td colspan="5" class="text-slate">✅ Sem alertas ativos.</td></tr>';
+})();
+</script>
+</body>
+</html>

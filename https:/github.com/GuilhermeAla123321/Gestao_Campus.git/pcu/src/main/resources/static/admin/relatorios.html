@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Relatórios — PCU</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="navbar-container"></div>
+<div class="layout">
+  <main class="main" style="max-width:1200px;margin:0 auto;">
+    <div id="alertas"></div>
+    <div class="flex-between page-header">
+      <div>
+        <div class="page-title">Relatórios</div>
+        <div class="page-sub">Análise de utilização e indicadores do campus</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <select class="form-control" id="sel-mes" style="width:auto;">
+          <option value="01">Janeiro</option><option value="02">Fevereiro</option>
+          <option value="03">Março</option><option value="04">Abril</option>
+          <option value="05">Maio</option><option value="06">Junho</option>
+          <option value="07">Julho</option><option value="08">Agosto</option>
+          <option value="09">Setembro</option><option value="10">Outubro</option>
+          <option value="11">Novembro</option><option value="12">Dezembro</option>
+        </select>
+        <select class="form-control" id="sel-ano" style="width:auto;"></select>
+        <button class="btn btn-primary" onclick="carregar()">🔍 Filtrar</button>
+      </div>
+    </div>
+
+    <!-- KPIs -->
+    <div class="kpi-grid" style="grid-template-columns:repeat(4,1fr);">
+      <div class="kpi-card">
+        <div class="kpi-label">Total de reservas</div>
+        <div class="kpi-value" id="kpi-res">—</div>
+        <span class="kpi-badge badge-blue" id="kpi-label-mes">—</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Utilizadores ativos</div>
+        <div class="kpi-value" id="kpi-users">—</div>
+        <span class="kpi-badge badge-green">Total</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Sensores em alerta</div>
+        <div class="kpi-value" id="kpi-alertas" style="color:var(--danger)">—</div>
+        <span class="kpi-badge badge-red">Agora</span>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Espaços disponíveis</div>
+        <div class="kpi-value" id="kpi-espacos">—</div>
+        <span class="kpi-badge badge-green">Agora</span>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Reservas por dia da semana -->
+      <div class="card">
+        <div class="card-title">📅 Reservas por dia da semana</div>
+        <div class="bar-chart" id="bar-chart" style="min-height:140px;">
+          <p class="text-slate">A carregar...</p>
+        </div>
+      </div>
+
+      <!-- Sugestões -->
+      <div class="card">
+        <div class="card-title">💡 Sugestões de otimização</div>
+        <div class="suggestion-list" id="sugestoes">
+          <p class="text-slate">A carregar...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabela reservas do mês -->
+    <div class="card mt-20">
+      <div class="card-title">📋 Reservas do mês</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Utilizador</th><th>Espaço</th><th>Data</th><th>Horário</th><th>Estado</th></tr>
+          </thead>
+          <tbody id="tbody-reservas"><tr><td colspan="5" class="text-slate">A carregar...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+const DIAS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+(async () => {
+  const u = await initPage(true);
+  if (!u) return;
+  document.getElementById('navbar-container').innerHTML = buildNavbar(true);
+  document.getElementById('navbar-nome').textContent = u.nome + ' ' + u.apelido;
+  document.getElementById('btn-logout').addEventListener('click', logout);
+
+  // Preencher anos
+  const selAno = document.getElementById('sel-ano');
+  for (let y = 2024; y <= 2027; y++) {
+    const opt = document.createElement('option');
+    opt.value = y; opt.textContent = y;
+    selAno.appendChild(opt);
+  }
+  const now = new Date();
+  document.getElementById('sel-mes').value = String(now.getMonth() + 1).padStart(2, '0');
+  document.getElementById('sel-ano').value = now.getFullYear();
+
+  await carregar();
+})();
+
+async function carregar() {
+  const mes = document.getElementById('sel-mes').value;
+  const ano = document.getElementById('sel-ano').value;
+  const mesNome = document.getElementById('sel-mes').options[document.getElementById('sel-mes').selectedIndex].text;
+  document.getElementById('kpi-label-mes').textContent = `${mesNome} ${ano}`;
+
+  const [reservas, sensores, stats] = await Promise.all([
+    API.reservas().catch(() => []),
+    API.sensores().catch(() => []),
+    API.dashboardStats().catch(() => ({})),
+  ]);
+
+  const reservasMes = reservas.filter(r => {
+    const d = new Date(r.dataInicio);
+    return String(d.getMonth() + 1).padStart(2, '0') === mes && String(d.getFullYear()) === ano && r.estado !== 'cancelada';
+  });
+
+  document.getElementById('kpi-res').textContent     = reservasMes.length;
+  document.getElementById('kpi-users').textContent   = stats.totalUsers ?? '—';
+  document.getElementById('kpi-alertas').textContent = sensores.filter(s => s.estado === 'alerta').length;
+  document.getElementById('kpi-espacos').textContent = stats.espacosDisp ?? '—';
+
+  // Gráfico de barras por dia da semana
+  const porDia = [0, 0, 0, 0, 0, 0, 0];
+  reservasMes.forEach(r => { porDia[new Date(r.dataInicio).getDay()]++; });
+  const max = Math.max(...porDia) || 1;
+  const CORES = ['#10B981','#2563EB','#2563EB','#2563EB','#2563EB','#2563EB','#10B981'];
+  document.getElementById('bar-chart').innerHTML = porDia.map((n, i) => {
+    const pct = Math.round(n / max * 100);
+    return `<div class="bar-wrap">
+      <div class="bar" style="height:${Math.max(pct,5)}%;background:${CORES[i]};"></div>
+      <div class="bar-label">${DIAS[i]}</div>
+    </div>`;
+  }).join('');
+
+  // Sugestões
+  const alertas = sensores.filter(s => s.estado === 'alerta').slice(0, 3);
+  const sug = alertas.map(s => `
+    <div class="suggestion-item">
+      <div class="suggestion-icon">⚠️</div>
+      <div class="suggestion-text">Sensor <strong>${s.codigo}</strong> em alerta — verificar <em>${s.espaco?.nome ?? 'Campus geral'}</em>.</div>
+    </div>`);
+  sug.push(`
+    <div class="suggestion-item">
+      <div class="suggestion-icon">💡</div>
+      <div class="suggestion-text">Considere desligar climatização em espaços sem reservas após as 20h.</div>
+    </div>`);
+  document.getElementById('sugestoes').innerHTML = sug.join('');
+
+  // Tabela de reservas
+  document.getElementById('tbody-reservas').innerHTML = reservasMes.slice(0, 20).map(r => `
+    <tr>
+      <td>${r.utilizador}</td>
+      <td>${r.espaco}</td>
+      <td>${new Date(r.dataInicio).toLocaleDateString('pt-PT')}</td>
+      <td>${new Date(r.dataInicio).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})}h – ${new Date(r.dataFim).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'})}h</td>
+      <td>${badgeReserva(r.estado)}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="text-slate">Sem reservas.</td></tr>';
+}
+</script>
+</body>
+</html>

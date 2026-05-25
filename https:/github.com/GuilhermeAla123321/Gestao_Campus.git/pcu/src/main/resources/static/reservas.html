@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reservas — PCU</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="navbar-container"></div>
+<div class="layout">
+  <main class="main" style="max-width:1100px;margin:0 auto;">
+    <div id="alertas"></div>
+    <div class="flex-between page-header">
+      <div>
+        <div class="page-title">Reserva de Espaços</div>
+        <div class="page-sub">Salas e laboratórios do campus</div>
+      </div>
+      <button class="btn btn-primary" onclick="document.getElementById('modal-reserva').classList.add('active')">
+        + Nova Reserva
+      </button>
+    </div>
+
+    <div class="tabs">
+      <a class="tab active" href="javascript:void(0)" id="tab-salas" onclick="filtrar('sala')">🚪 Salas</a>
+      <a class="tab" href="javascript:void(0)" id="tab-labs" onclick="filtrar('laboratorio')">🔬 Laboratórios</a>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Nome</th><th>Piso / Edifício</th><th>Capacidade</th><th>Estado</th><th>Ação</th></tr>
+          </thead>
+          <tbody id="tbody-espacos"><tr><td colspan="5" class="text-slate">A carregar...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card mt-20">
+      <div class="card-title">📅 As minhas reservas</div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Espaço</th><th>Início</th><th>Fim</th><th>Estado</th><th>Ação</th></tr>
+          </thead>
+          <tbody id="tbody-minhas"><tr><td colspan="5" class="text-slate">A carregar...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Modal nova reserva -->
+<div id="modal-reserva" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-title">Nova Reserva</div>
+    <form id="form-reserva">
+      <div class="form-group">
+        <label class="form-label">Espaço</label>
+        <select class="form-control" id="sel-espaco" required></select>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Início</label>
+          <input class="form-control" type="datetime-local" id="dt-inicio" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Fim</label>
+          <input class="form-control" type="datetime-local" id="dt-fim" required>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-reserva').classList.remove('active')">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Reservar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let todosEspacos = [];
+
+(async () => {
+  const u = await initPage(false);
+  if (!u) return;
+  document.getElementById('navbar-container').innerHTML = buildNavbar(false);
+  document.getElementById('navbar-nome').textContent = u.nome + ' ' + u.apelido;
+  document.getElementById('btn-logout').addEventListener('click', logout);
+
+  todosEspacos = await API.espacos().catch(() => []);
+  filtrar('sala');
+  carregarReservas();
+  preencherSelect();
+})();
+
+function filtrar(tipo) {
+  document.getElementById('tab-salas').classList.toggle('active', tipo === 'sala');
+  document.getElementById('tab-labs').classList.toggle('active', tipo === 'laboratorio');
+  const lista = todosEspacos.filter(e => e.tipo === tipo);
+  const tbody = document.getElementById('tbody-espacos');
+  tbody.innerHTML = lista.map(e => `
+    <tr>
+      <td><strong>${e.nome}</strong></td>
+      <td>${e.piso} · ${e.edificio}</td>
+      <td>${e.capacidade} pessoas</td>
+      <td>${badgeEspaco(e.estado)}</td>
+      <td>
+        ${e.estado === 'disponivel'
+          ? `<button class="btn btn-primary btn-sm" onclick="abrirModalEspaco(${e.id})">Reservar</button>`
+          : '—'}
+      </td>
+    </tr>`).join('') || '<tr><td colspan="5" class="text-slate">Sem espaços.</td></tr>';
+}
+
+function abrirModalEspaco(id) {
+  document.getElementById('sel-espaco').value = id;
+  document.getElementById('modal-reserva').classList.add('active');
+}
+
+function preencherSelect() {
+  const sel = document.getElementById('sel-espaco');
+  sel.innerHTML = todosEspacos
+    .filter(e => e.estado === 'disponivel')
+    .map(e => `<option value="${e.id}">${e.nome} (${e.piso})</option>`).join('');
+}
+
+async function carregarReservas() {
+  const reservas = await API.reservas().catch(() => []);
+  const tbody = document.getElementById('tbody-minhas');
+  tbody.innerHTML = reservas.map(r => `
+    <tr>
+      <td><strong>${r.espaco}</strong></td>
+      <td>${formatDT(r.dataInicio)}</td>
+      <td>${formatDT(r.dataFim)}</td>
+      <td>${badgeReserva(r.estado)}</td>
+      <td>
+        ${r.estado === 'confirmada'
+          ? `<button class="btn btn-danger btn-sm" onclick="cancelar(${r.id})">Cancelar</button>`
+          : '—'}
+      </td>
+    </tr>`).join('') || '<tr><td colspan="5" class="text-slate">Sem reservas.</td></tr>';
+}
+
+document.getElementById('form-reserva').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    await API.criarReserva({
+      espacoId:   parseInt(document.getElementById('sel-espaco').value),
+      dataInicio: document.getElementById('dt-inicio').value,
+      dataFim:    document.getElementById('dt-fim').value,
+    });
+    document.getElementById('modal-reserva').classList.remove('active');
+    mostrarAlerta('Reserva efetuada com sucesso!');
+    carregarReservas();
+  } catch (err) {
+    mostrarAlerta(err.erro || 'Erro ao reservar.', 'danger');
+  }
+});
+
+async function cancelar(id) {
+  if (!confirm('Cancelar esta reserva?')) return;
+  try {
+    await API.cancelarReserva(id);
+    mostrarAlerta('Reserva cancelada.');
+    carregarReservas();
+  } catch (e) {
+    mostrarAlerta(e.erro || 'Erro.', 'danger');
+  }
+}
+
+document.querySelectorAll('.modal-overlay').forEach(o =>
+  o.addEventListener('click', e => { if (e.target === o) o.classList.remove('active'); }));
+</script>
+</body>
+</html>

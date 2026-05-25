@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <title>PCU</title>
+  <script src="/js/api.js"></script>
+  <script>
+    API.me()
+      .then(u => { window.location.href = u.tipo === 'administrador' ? '/admin/dashboard.html' : '/dashboard.html'; })
+      .catch(() => { window.location.href = '/login.html'; });
+  </script>
+</head>
+<body></body>
+</html>

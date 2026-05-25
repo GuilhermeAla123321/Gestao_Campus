@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sensores IoT — PCU</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+<div id="navbar-container"></div>
+<div class="layout">
+  <main class="main" style="max-width:1200px;margin:0 auto;">
+    <div id="alertas"></div>
+    <div class="flex-between page-header">
+      <div>
+        <div class="page-title">Sensores IoT</div>
+        <div class="page-sub">Monitorização em tempo real de todos os sensores</div>
+      </div>
+      <button class="btn btn-primary" onclick="document.getElementById('modal-sensor').classList.add('active')">
+        + Registar Sensor
+      </button>
+    </div>
+
+    <div class="tabs">
+      <a class="tab active" id="tab-temp"  href="javascript:void(0)" onclick="filtrar('temperatura')">🌡️ Temperatura</a>
+      <a class="tab" id="tab-ener"  href="javascript:void(0)" onclick="filtrar('energia')">⚡ Energia</a>
+      <a class="tab" id="tab-ar"    href="javascript:void(0)" onclick="filtrar('qualidade_ar')">🫁 Qualidade do Ar</a>
+      <a class="tab" id="tab-ocup"  href="javascript:void(0)" onclick="filtrar('ocupacao')">👥 Ocupação</a>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>ID Sensor</th><th>Localização</th><th>Último Valor</th><th>Estado</th><th>Última Leitura</th><th>Ações</th></tr>
+          </thead>
+          <tbody id="tbody-sensores"><tr><td colspan="6" class="text-slate">A carregar...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Modal registar sensor -->
+<div id="modal-sensor" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-title">Registar Sensor</div>
+    <form id="form-sensor">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Código</label>
+          <input class="form-control" id="s-codigo" placeholder="Ex: TEMP-005" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tipo</label>
+          <select class="form-control" id="s-tipo">
+            <option value="temperatura">Temperatura</option>
+            <option value="energia">Energia</option>
+            <option value="qualidade_ar">Qualidade do Ar</option>
+            <option value="ocupacao">Ocupação</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Localização (espaço)</label>
+          <select class="form-control" id="s-espaco">
+            <option value="0">Campus geral</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Unidade</label>
+          <input class="form-control" id="s-unidade" placeholder="Ex: °C, kWh, ppm, %">
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="document.getElementById('modal-sensor').classList.remove('active')">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Registar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="/js/api.js"></script>
+<script src="/js/layout.js"></script>
+<script>
+let todosSensores = [];
+let tipoAtual = 'temperatura';
+
+(async () => {
+  const u = await initPage(true);
+  if (!u) return;
+  document.getElementById('navbar-container').innerHTML = buildNavbar(true);
+  document.getElementById('navbar-nome').textContent = u.nome + ' ' + u.apelido;
+  document.getElementById('btn-logout').addEventListener('click', logout);
+
+  const espacos = await API.espacos().catch(() => []);
+  const sel = document.getElementById('s-espaco');
+  espacos.forEach(e => {
+    const opt = document.createElement('option');
+    opt.value = e.id;
+    opt.textContent = e.nome;
+    sel.appendChild(opt);
+  });
+
+  await carregar();
+  filtrar('temperatura');
+})();
+
+async function carregar() {
+  todosSensores = await API.sensores().catch(() => []);
+}
+
+const TABS = { temperatura:'tab-temp', energia:'tab-ener', qualidade_ar:'tab-ar', ocupacao:'tab-ocup' };
+
+function filtrar(tipo) {
+  tipoAtual = tipo;
+  Object.entries(TABS).forEach(([k, id]) =>
+    document.getElementById(id).classList.toggle('active', k === tipo));
+
+  const lista = todosSensores.filter(s => s.tipo === tipo);
+  document.getElementById('tbody-sensores').innerHTML = lista.map(s => `
+    <tr>
+      <td><code>${s.codigo}</code></td>
+      <td>${s.espaco?.nome ?? 'Campus geral'}</td>
+      <td><strong>${s.ultimoValor ?? '—'} ${s.unidade ?? ''}</strong></td>
+      <td>${badgeSensor(s.estado)}</td>
+      <td class="text-slate text-sm">${s.ultimaLeitura ? formatDT(s.ultimaLeitura) : '—'}</td>
+      <td>
+        <button class="btn btn-danger btn-sm" onclick="remover(${s.id})">Remover</button>
+      </td>
+    </tr>`).join('') || '<tr><td colspan="6" class="text-slate">Sem sensores.</td></tr>';
+}
+
+async function remover(id) {
+  if (!confirm('Remover este sensor?')) return;
+  try {
+    await API.removerSensor(id);
+    mostrarAlerta('Sensor removido.');
+    await carregar();
+    filtrar(tipoAtual);
+  } catch (e) {
+    mostrarAlerta(e.erro || 'Erro.', 'danger');
+  }
+}
+
+document.getElementById('form-sensor').addEventListener('submit', async e => {
+  e.preventDefault();
+  try {
+    await API.criarSensor({
+      codigo:   document.getElementById('s-codigo').value,
+      tipo:     document.getElementById('s-tipo').value,
+      espacoId: parseInt(document.getElementById('s-espaco').value),
+      unidade:  document.getElementById('s-unidade').value,
+    });
+    document.getElementById('modal-sensor').classList.remove('active');
+    mostrarAlerta('Sensor registado!');
+    await carregar();
+    filtrar(tipoAtual);
+  } catch (err) {
+    mostrarAlerta(err.erro || 'Erro.', 'danger');
+  }
+});
+
+document.querySelectorAll('.modal-overlay').forEach(o =>
+  o.addEventListener('click', e => { if (e.target === o) o.classList.remove('active'); }));
+</script>
+</body>
+</html>
